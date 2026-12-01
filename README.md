@@ -31,7 +31,7 @@ The server checks the admin role on every account-creation request. The first ad
 4. In the site's local `.env`, set the database URL and the path to your key file. Restart the server.
 
    ```dotenv
-   FIREBASE_DATABASE_URL=https://your-database-url
+   FIREBASE_DATABASE_URL=https://royals-site-default-rtdb.asia-southeast1.firebasedatabase.app
    FIREBASE_SERVICE_ACCOUNT_FILE="C:/path/to/firebase-service-account.json"
    ```
 
