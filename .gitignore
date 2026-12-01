@@ -1,0 +1,7 @@
+node_modules/
+dist/
+outputs/
+.data/
+.env
+.sites-runtime/
+asset-review.jpg

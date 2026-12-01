@@ -1,0 +1,12 @@
+{
+  "name": "royals-society",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env scripts/server.mjs",
+    "dev": "node --watch --env-file-if-exists=.env scripts/server.mjs",
+    "build": "node scripts/build.mjs"
+  }
+}
