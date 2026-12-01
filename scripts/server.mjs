@@ -5,25 +5,26 @@ import { Readable } from 'node:stream';
 import { extname, resolve } from 'node:path';
 import { route } from '../src/index.js';
 
-const dataDirectory = resolve(process.env.ROYALS_DATA_DIRECTORY || '.data');
-mkdirSync(dataDirectory, { recursive: true });
-const sqlite = new DatabaseSync(resolve(dataDirectory, 'royals.sqlite'));
-sqlite.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
-sqlite.exec(readFileSync(new URL('../drizzle/0000_accounts.sql', import.meta.url), 'utf8'));
-
-const DB = {
-  prepare(sql) {
-    const statement = sqlite.prepare(sql);
-    return {
-      bind(...values) {
-        return {
-          first: () => statement.get(...values) ?? null,
-          run: () => ({ meta: { changes: statement.run(...values).changes } }),
-        };
-      },
-    };
-  },
-};
+function localDatabase() {
+  const dataDirectory = resolve(process.env.ROYALS_DATA_DIRECTORY || '.data');
+  mkdirSync(dataDirectory, { recursive: true });
+  const sqlite = new DatabaseSync(resolve(dataDirectory, 'royals.sqlite'));
+  sqlite.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  sqlite.exec(readFileSync(new URL('../drizzle/0000_accounts.sql', import.meta.url), 'utf8'));
+  return {
+    prepare(sql) {
+      const statement = sqlite.prepare(sql);
+      return {
+        bind(...values) {
+          return {
+            first: () => statement.get(...values) ?? null,
+            run: () => ({ meta: { changes: statement.run(...values).changes } }),
+          };
+        },
+      };
+    },
+  };
+}
 
 const types = {
   '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -45,7 +46,11 @@ const ASSETS = {
   },
 };
 
-const env = { ...process.env, DB, ASSETS };
+const env = { ...process.env, ASSETS };
+if (env.FIREBASE_SERVICE_ACCOUNT_FILE && !env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+  env.FIREBASE_SERVICE_ACCOUNT_JSON = readFileSync(env.FIREBASE_SERVICE_ACCOUNT_FILE, 'utf8');
+}
+if (!env.FIREBASE_DATABASE_URL && !env.FIREBASE_SERVICE_ACCOUNT_JSON) env.DB = localDatabase();
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 3000);
 const server = createServer(async (incoming, outgoing) => {

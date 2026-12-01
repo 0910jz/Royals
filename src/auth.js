@@ -1,4 +1,5 @@
 import { escape, layout } from './pages.js';
+import { accountStore } from './account-store.js';
 
 const hour = 3600;
 const lifetime = 8 * hour;
@@ -41,12 +42,10 @@ function cookie(request, token, maxAge) {
   return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 }
 
-async function getAccount(db, request) {
+async function getAccount(store, request) {
   const token = sessionToken(request);
   if (!token) return null;
-  return db.prepare(`SELECT accounts.id, email, name, role FROM accounts
-    JOIN sessions ON sessions.account_id = accounts.id
-    WHERE sessions.token_hash = ? AND sessions.expires_at > ?`).bind(await digest(token), unixTime()).first();
+  return store.getSessionAccount(await digest(token), unixTime());
 }
 
 function accountPage(account, { message = '', success = false, status = 200, values = {} } = {}) {
@@ -108,36 +107,24 @@ async function readForm(request) {
   return new URLSearchParams(result + decoder.decode());
 }
 
-async function allowAttempt(db, request, address) {
-  const key = await digest(request.headers.get('CF-Connecting-IP') ?? address ?? 'unknown');
-  const now = unixTime();
-  const row = await db.prepare(`INSERT INTO login_attempts (client, attempts, resets_at) VALUES (?, 1, ?)
-    ON CONFLICT(client) DO UPDATE SET
-      attempts = CASE WHEN resets_at <= ? THEN 1 ELSE MIN(attempts + 1, 13) END,
-      resets_at = CASE WHEN resets_at <= ? THEN excluded.resets_at ELSE resets_at END
-    RETURNING attempts`).bind(key, now + 600, now, now).first();
-  return row.attempts <= 12;
-}
-
-async function signIn(request, env, form, address) {
-  const db = env.DB;
+async function signIn(request, env, store, form, address) {
   const email = normalizeEmail(form.get('email'));
   const password = form.get('password');
   if (!validEmail(email) || !validPassword(password)) {
     return accountPage(null, { message: 'That email or password didn’t match.', status: 401, values: { email } });
   }
-  if (!await allowAttempt(db, request, address)) {
+  const clientKey = await digest(request.headers.get('CF-Connecting-IP') ?? address ?? 'unknown');
+  if (!await store.allowAttempt(clientKey, unixTime())) {
     return accountPage(null, { message: 'Too many sign-in attempts. Try again in 10 minutes.', status: 429, values: { email } });
   }
-  let account = await db.prepare('SELECT id, password_hash FROM accounts WHERE email = ?').bind(email).first();
+  let account = await store.findByEmail(email);
   if (!account && email === normalizeEmail(env.ROYALS_ADMIN_EMAIL) &&
       validPassword(env.ROYALS_ADMIN_PASSWORD) && equal(password, env.ROYALS_ADMIN_PASSWORD)) {
-    const hash = await hashPassword(password);
-    const id = crypto.randomUUID();
-    const result = await db.prepare(`INSERT INTO accounts (id, email, name, password_hash, role, created_at)
-      SELECT ?, ?, 'Royals Admin', ?, 'admin', ? WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE role = 'admin')
-      ON CONFLICT(email) DO NOTHING`).bind(id, email, hash, unixTime()).run();
-    if (result.meta.changes) account = { id, password_hash: hash };
+    await store.createAccount({
+      id: crypto.randomUUID(), email, name: 'Royals Admin', passwordHash: await hashPassword(password),
+      role: 'admin', now: unixTime(),
+    });
+    account = await store.findByEmail(email);
   }
   const stored = account?.password_hash ?? dummyHash;
   if (!equal(await hashPassword(password, stored.split(':')[1]), stored) || !account) {
@@ -145,14 +132,11 @@ async function signIn(request, env, form, address) {
   }
   const now = unixTime();
   const token = randomHex(32);
-  await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now).run();
-  await db.prepare('DELETE FROM login_attempts WHERE resets_at <= ?').bind(now).run();
-  await db.prepare('INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, ?, ?)')
-    .bind(await digest(token), account.id, now + lifetime).run();
+  await store.createSession(await digest(token), account.id, now + lifetime, now);
   return redirect('/login', cookie(request, token, lifetime));
 }
 
-async function createMember(db, account, form) {
+async function createMember(store, account, form) {
   const name = String(form.get('name') ?? '').trim();
   const email = normalizeEmail(form.get('email'));
   const password = form.get('password');
@@ -160,28 +144,28 @@ async function createMember(db, account, form) {
   if (!name || name.length > 80 || !validEmail(email) || !validPassword(password)) {
     return accountPage(account, { message: 'Enter a name, a valid email, and a password of 14 to 128 characters.', status: 422, values });
   }
-  const result = await db.prepare(`INSERT INTO accounts (id, email, name, password_hash, role, created_at)
-    VALUES (?, ?, ?, ?, 'member', ?) ON CONFLICT(email) DO NOTHING`).bind(
-    crypto.randomUUID(), email, name, await hashPassword(password), unixTime(),
-  ).run();
-  if (!result.meta.changes) return accountPage(account, { message: 'This email already has an account.', status: 409, values });
+  const created = await store.createAccount({
+    id: crypto.randomUUID(), email, name, passwordHash: await hashPassword(password), role: 'member', now: unixTime(),
+  });
+  if (!created) return accountPage(account, { message: 'This email already has an account.', status: 409, values });
   return redirect('/login?created=1');
 }
 
 export async function handleAccount(request, env, address) {
   const url = new URL(request.url);
   const { pathname } = url;
+  const store = accountStore(env);
   if (request.method === 'GET' && pathname === '/login') {
-    const account = await getAccount(env.DB, request);
+    const account = await getAccount(store, request);
     const created = account?.role === 'admin' && url.searchParams.get('created') === '1';
     return accountPage(account, created ? { message: 'Member account created.', success: true } : {});
   }
   if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { Allow: pathname === '/login' ? 'GET, POST' : 'POST' } });
   if (request.headers.get('Origin') !== url.origin) return accountPage(null, { message: 'Open the sign-in page to continue.', status: 403 });
-  const account = await getAccount(env.DB, request);
+  const account = await getAccount(store, request);
   if (pathname === '/login/logout') {
     const token = sessionToken(request);
-    if (token) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await digest(token)).run();
+    if (token) await store.deleteSession(await digest(token));
     return redirect('/login', cookie(request, '', 0));
   }
   if (pathname === '/login/member' && account?.role !== 'admin') {
@@ -190,5 +174,5 @@ export async function handleAccount(request, env, address) {
   if (pathname === '/login' && account) return redirect('/login');
   const form = await readForm(request);
   if (!form) return accountPage(account, { message: 'Please submit the form again.', status: 400 });
-  return pathname === '/login/member' ? createMember(env.DB, account, form) : signIn(request, env, form, address);
+  return pathname === '/login/member' ? createMember(store, account, form) : signIn(request, env, store, form, address);
 }
