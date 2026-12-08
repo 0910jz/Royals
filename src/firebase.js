@@ -152,6 +152,17 @@ export function realtimeAccountStore({ FIREBASE_DATABASE_URL: url, FIREBASE_SERV
   }
 
   const store = {
+    async readContent(section) {
+      return (await request(`siteContent/${section}`)).data ?? {};
+    },
+    async getContentPicture(key) {
+      return (await request(`siteContent/pictures/${key}`)).data;
+    },
+    async writeContent(section, key, value, pictures = {}) {
+      const changes = Object.fromEntries(Object.entries(pictures).map(([id, picture]) => [`pictures/${id}`, picture]));
+      changes[`${section}/${key}`] = value;
+      await request('siteContent', { method: 'PATCH', data: changes });
+    },
     listMembers,
     async listMemberNames() {
       return (await listMembers()).map(({ name }) => name);

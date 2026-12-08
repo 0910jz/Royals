@@ -13,7 +13,25 @@ function sqlAccountStore(db) {
       WHERE id = ? AND (? = 0 OR role = 'member')`, id, Number(membersOnly)).first();
     return JSON.parse(row?.picture ?? 'null');
   }
+  const contentWrite = (section, key, value) => value === null
+    ? query('DELETE FROM site_content WHERE section = ? AND key = ?', section, key)
+    : query(`INSERT INTO site_content (section, key, value) VALUES (?, ?, ?)
+        ON CONFLICT(section, key) DO UPDATE SET value = excluded.value`, section, key, JSON.stringify(value));
   return {
+    async readContent(section) {
+      const { results } = await query('SELECT key, value FROM site_content WHERE section = ?', section).all();
+      return Object.fromEntries(results.map(({ key, value }) => [key, JSON.parse(value)]));
+    },
+    async getContentPicture(key) {
+      const row = await query("SELECT value FROM site_content WHERE section = 'pictures' AND key = ?", key).first();
+      return JSON.parse(row?.value ?? 'null');
+    },
+    async writeContent(section, key, value, pictures = {}) {
+      const write = contentWrite(section, key, value);
+      const pictureWrites = Object.entries(pictures).map(([id, picture]) => contentWrite('pictures', id, picture));
+      if (pictureWrites.length) await db.batch([...pictureWrites, write]);
+      else await write.run();
+    },
     async listMembers() {
       const { results } = await query(`SELECT name, json_extract(profile, '$.role') AS category,
         CASE WHEN json_extract(profile, '$.picture.contentType') IS NOT NULL THEN id END AS photoId

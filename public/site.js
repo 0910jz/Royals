@@ -2,7 +2,7 @@ const accountTrigger = document.querySelector('[data-account-open]');
 const profileLink = document.querySelector('[data-profile-link]');
 const headerLogout = document.querySelector('[data-header-logout]');
 const loginDialog = document.getElementById('login-modal');
-const memberDialog = document.getElementById('member-access-modal');
+const adminDialog = document.getElementById('admin-control-modal');
 const profileDialog = document.getElementById('profile-dialog');
 
 function requestAccount(url, options) {
@@ -38,69 +38,69 @@ function setProfileDialogHint() {
   }
 }
 
-if (accountTrigger && typeof loginDialog?.showModal === 'function' && memberDialog) {
+if (accountTrigger && typeof loginDialog?.showModal === 'function' && adminDialog) {
   const loginForm = loginDialog.querySelector('form');
   const loginError = loginDialog.querySelector('[data-login-error]');
   const loginSubmit = loginForm.querySelector('[type="submit"]');
   const password = loginForm.elements.namedItem('password');
-  const memberStatus = memberDialog.querySelector('[data-member-status]');
-  const memberContent = memberDialog.querySelector('[data-member-content]');
-  let role = accountTrigger.pathname === '/member-access' ? 'admin' : null;
-  let memberLoad;
+  const adminStatus = adminDialog.querySelector('[data-admin-status]');
+  const adminContent = adminDialog.querySelector('[data-admin-content]');
+  let role = accountTrigger.pathname === '/admin-control' ? 'admin' : null;
+  let adminLoad;
 
   function setSessionRole(nextRole) {
     role = nextRole;
     const signedIn = Boolean(role);
     const isAdmin = role === 'admin';
     accountTrigger.hidden = signedIn && !isAdmin;
-    accountTrigger.href = isAdmin ? '/member-access' : '/login';
-    accountTrigger.textContent = isAdmin ? 'Member Access' : 'Log in';
-    accountTrigger.setAttribute('aria-controls', isAdmin ? memberDialog.id : loginDialog.id);
+    accountTrigger.href = isAdmin ? '/admin-control' : '/login';
+    accountTrigger.textContent = isAdmin ? 'Admin Control' : 'Log in';
+    accountTrigger.setAttribute('aria-controls', isAdmin ? adminDialog.id : loginDialog.id);
     profileLink.href = signedIn ? '/profile' : profileLink.dataset.joinUrl;
     profileLink.textContent = signedIn ? 'Profile' : 'Join us';
     headerLogout.hidden = !signedIn;
     setProfileDialogHint();
   }
 
-  function showMemberStatus(message, type = '') {
-    memberStatus.textContent = message;
-    memberStatus.className = type ? 'notice ' + type : 'notice';
+  function showAdminStatus(message, type = '') {
+    adminStatus.textContent = message;
+    adminStatus.className = type ? 'notice ' + type : 'notice';
   }
 
   function signInAgain(message) {
     setSessionRole(null);
-    memberDialog.close();
+    adminDialog.close();
     loginDialog.showModal();
     loginError.textContent = message;
   }
 
-  async function openMemberAccess() {
+  async function openAdminControl() {
     const load = new AbortController();
-    memberLoad?.abort();
-    memberLoad = load;
-    memberContent.replaceChildren();
-    showMemberStatus('Loading Member Access…');
-    memberDialog.showModal();
-    const fallback = 'Member Access is temporarily unavailable. Please try again.';
+    adminLoad?.abort();
+    adminLoad = load;
+    adminContent.replaceChildren();
+    showAdminStatus('Loading Admin Control…');
+    adminDialog.showModal();
+    const fallback = 'Admin Control is temporarily unavailable. Please try again.';
     try {
       const response = await requestAccount(accountTrigger.href, { signal: load.signal });
       const result = await response.json();
-      if (load.signal.aborted || !memberDialog.open) return;
+      if (load.signal.aborted || !adminDialog.open) return;
       if (response.status === 401) {
         signInAgain(result.message);
       } else if (response.status === 403) {
         setSessionRole('member');
-        memberDialog.close();
+        adminDialog.close();
         profileLink.focus();
       } else if (response.ok) {
-        memberContent.innerHTML = result.content;
-        updateAccountRole(memberContent.querySelector('[data-create-account]'));
-        showMemberStatus('');
+        adminContent.innerHTML = result.content;
+        updateAccountRole(adminContent.querySelector('[data-create-account]'));
+        showAdminStatus('');
       } else {
-        showMemberStatus(result.message || fallback, 'error');
+        showAdminStatus(result.message || fallback, 'error');
       }
     } catch {
-      if (!load.signal.aborted && memberDialog.open) showMemberStatus(fallback, 'error');
+      if (!load.signal.aborted && adminDialog.open) showAdminStatus(fallback, 'error');
     }
   }
 
@@ -109,20 +109,20 @@ if (accountTrigger && typeof loginDialog?.showModal === 'function' && memberDial
   accountTrigger.addEventListener('click', event => {
     if (accountTrigger.hidden || !opensInCurrentTab(event)) return;
     event.preventDefault();
-    if (role === 'admin') openMemberAccess();
+    if (role === 'admin') openAdminControl();
     else loginDialog.showModal();
   });
-  for (const dialog of [loginDialog, memberDialog]) {
+  for (const dialog of [loginDialog, adminDialog]) {
     dialog.querySelector('[data-account-close]').addEventListener('click', () => dialog.close());
   }
   loginDialog.addEventListener('close', () => {
     password.value = '';
     loginError.textContent = '';
   });
-  memberDialog.addEventListener('close', () => {
-    if (memberDialog.open) return;
-    memberLoad?.abort();
-    memberContent.replaceChildren();
+  adminDialog.addEventListener('close', () => {
+    if (adminDialog.open) return;
+    adminLoad?.abort();
+    adminContent.replaceChildren();
   });
 
   loginForm.addEventListener('submit', async event => {
@@ -155,7 +155,7 @@ if (accountTrigger && typeof loginDialog?.showModal === 'function' && memberDial
     }
   });
 
-  memberContent.addEventListener('submit', async event => {
+  adminContent.addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.target;
     const submit = form.querySelector('[type="submit"]');
@@ -163,24 +163,45 @@ if (accountTrigger && typeof loginDialog?.showModal === 'function' && memberDial
     const loggingOut = form.classList.contains('logout');
     const fallback = 'Could not complete the request. Please try again.';
     submit.disabled = true;
-    showMemberStatus('');
+    showAdminStatus('');
     try {
       const response = await submitAccount(form);
       const result = await response.json();
       if (response.ok && loggingOut) {
         setSessionRole(null);
-        memberDialog.close();
-      } else if (form.isConnected && memberDialog.open) {
+        adminDialog.close();
+      } else if (form.isConnected && adminDialog.open) {
         if (response.status === 401) {
           signInAgain(result.message);
         } else {
-          if (response.ok) form.reset();
-          showMemberStatus(result.message || fallback, response.ok ? 'success' : 'error');
-          memberStatus.scrollIntoView({ block: 'nearest' });
+          if (response.ok) {
+            if (result.homeForm) {
+              const panel = form.parentElement;
+              form.outerHTML = result.homeForm;
+              panel.querySelector('[type="submit"]').focus({ preventScroll: true });
+            } else if (!form.matches('[data-save-home]')) {
+              form.reset();
+            }
+            if (result.addedNews || result.removedNews) {
+              const list = adminContent.querySelector('[data-admin-news-list]');
+              const id = result.id ?? result.removedNews;
+              const row = list.querySelector(`[data-news-id="${CSS.escape(id)}"]`);
+              row?.remove();
+              if (result.addedNews) {
+                list.insertAdjacentHTML('afterbegin', result.addedNews);
+                form.elements.namedItem('id').defaultValue = result.nextId;
+              } else {
+                adminStatus.focus({ preventScroll: true });
+              }
+              adminContent.querySelector('[data-no-news]').hidden = Boolean(list.children.length);
+            }
+          }
+          showAdminStatus(result.message || fallback, response.ok ? 'success' : 'error');
+          adminStatus.scrollIntoView({ block: 'nearest' });
         }
       }
     } catch {
-      if (form.isConnected && memberDialog.open) showMemberStatus(fallback, 'error');
+      if (form.isConnected && adminDialog.open) showAdminStatus(fallback, 'error');
     } finally {
       submit.disabled = false;
     }
@@ -259,6 +280,28 @@ if (profileLink && typeof profileDialog?.showModal === 'function') {
   });
 }
 
+document.addEventListener('dragover', event => {
+  const zone = event.target.closest('[data-editorial-picture] .picture-drop');
+  if (!zone || !event.dataTransfer.types.includes('Files')) return;
+  event.preventDefault();
+  zone.classList.add('is-dragging');
+});
+document.addEventListener('dragleave', event => {
+  const zone = event.target.closest('[data-editorial-picture] .picture-drop');
+  if (zone && !zone.contains(event.relatedTarget)) zone.classList.remove('is-dragging');
+});
+document.addEventListener('drop', event => {
+  const zone = event.target.closest('[data-editorial-picture] .picture-drop');
+  if (!zone || !event.dataTransfer.files.length) return;
+  event.preventDefault();
+  zone.classList.remove('is-dragging');
+  const selection = new DataTransfer();
+  selection.items.add(event.dataTransfer.files[0]);
+  const input = zone.querySelector('input');
+  input.files = selection.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+});
+
 document.addEventListener('change', event => {
   const input = event.target;
   if (input.name === 'role' && input.form?.matches('[data-create-account]')) updateAccountRole(input.form);
@@ -272,10 +315,12 @@ document.addEventListener('change', event => {
 });
 document.addEventListener('reset', event => {
   if (event.target.matches('[data-create-account]')) queueMicrotask(() => updateAccountRole(event.target));
-  const input = event.target.querySelector('[data-picture-limit]');
-  if (!input) return;
-  input.setCustomValidity('');
-  input.closest('label').querySelector('[data-picture-selection]').textContent = '';
+  for (const input of event.target.querySelectorAll('[data-picture-limit]')) {
+    input.setCustomValidity('');
+    const selection = input.closest('label').querySelector('[data-picture-selection]');
+    selection.classList.remove('error');
+    selection.textContent = '';
+  }
 });
 
 const societyTabs = [...document.querySelectorAll('.society-tabs a')];

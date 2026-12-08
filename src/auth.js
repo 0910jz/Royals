@@ -86,12 +86,12 @@ function profileField({ key, label, type = 'text', maxLength }, values, { requir
   return `<label>${label}${optional ? ' (optional)' : ''}${field}</label>`;
 }
 
-function pictureField() {
-  return `<label>Profile picture (optional)
+export function pictureField(name = 'picture', label = 'Profile picture (optional)') {
+  return `<label>${escape(label)}
     <span class="picture-drop">
       <strong>Drop a picture here or browse</strong>
       <span class="mono">JPEG, PNG or WebP · up to 1 MB</span>
-      <input type="file" name="picture" accept="image/jpeg,image/png,image/webp" data-picture-limit="${maxPictureBytes}">
+      <input type="file" name="${escape(name)}" accept="image/jpeg,image/png,image/webp" data-picture-limit="${maxPictureBytes}">
     </span>
     <span class="picture-selection" data-picture-selection role="status"></span>
   </label>`;
@@ -101,7 +101,7 @@ function profilePicture(account) {
   return account.hasPicture ? '<img class="profile-picture" src="/member-access/picture" alt="Your profile picture">' : '';
 }
 
-function memberAccessContent(account, notice = '', values = {}) {
+export function memberAccessContent(account, notice = '', values = {}) {
   const accountForm = `<h2>Create an account</h2>
     <form method="post" action="/login/account" enctype="multipart/form-data" data-create-account>
       ${profileField(roleField, values, { required: true, roles: [...memberRoles, adminChoice] })}
@@ -131,8 +131,7 @@ function accountPage(account, { message = '', success = false, status = 200, val
   const notice = accountNotice(message, success);
   const title = account ? 'Member Access' : 'Log in';
   const content = account
-    ? `<p>Signed in as <strong>${escape(account.name)}</strong> · ${escape(account.role)}</p>
-      ${profilePicture(account)}${memberAccessContent(account, notice, values)}`
+    ? memberAccessContent(account, notice, values)
     : loginForm({ email: values.email, notice });
   return html(layout(title, account ? '/member-access' : '/login', `<section class="account-shell"><div class="wrap"><div class="account-card">
     <h1>${title}</h1>${content}</div></div></section>`, { accountPage: true, role: account?.role }), status);
@@ -201,19 +200,19 @@ export function html(body, status = 200) {
   return new Response(body, { status, headers: {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'X-Content-Type-Options': 'nosniff',
   } });
 }
 
-function redirect(location, sessionCookie) {
+export function redirect(location, sessionCookie) {
   const headers = { Location: location, 'Cache-Control': 'no-store' };
   if (sessionCookie) headers['Set-Cookie'] = sessionCookie;
   return new Response(null, { status: 303, headers });
 }
 
-function accountJson(data, status, sessionCookie) {
+export function accountJson(data, status, sessionCookie) {
   const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
   if (sessionCookie) headers['Set-Cookie'] = sessionCookie;
   return Response.json(data, { status, headers });
@@ -221,7 +220,7 @@ function accountJson(data, status, sessionCookie) {
 
 function signedInResult(asJson, role, sessionCookie) {
   if (asJson) return accountJson({ role }, 200, sessionCookie);
-  return redirect(role === 'admin' ? '/member-access' : '/profile', sessionCookie);
+  return redirect(role === 'admin' ? '/admin-control' : '/profile', sessionCookie);
 }
 
 function accountResult(asJson, { account, message, status, values, sessionCookie, location = '/member-access' } = {}) {
@@ -230,12 +229,12 @@ function accountResult(asJson, { account, message, status, values, sessionCookie
   return redirect(location, sessionCookie);
 }
 
-async function readForm(request, allowPicture) {
+export async function readForm(request, pictureCount = 0) {
   const type = request.headers.get('Content-Type');
   const urlEncoded = type?.startsWith('application/x-www-form-urlencoded');
   const multipart = type?.startsWith('multipart/form-data');
-  if ((!urlEncoded && !(allowPicture && multipart)) || !request.body) return null;
-  const maxBytes = allowPicture ? maxPictureBytes + 32768 : 4096;
+  if ((!urlEncoded && !(pictureCount && multipart)) || !request.body) return null;
+  const maxBytes = pictureCount ? pictureCount * maxPictureBytes + 32768 : 4096;
   const reader = request.body.getReader();
   const chunks = [];
   let size = 0;
@@ -256,7 +255,7 @@ async function readForm(request, allowPicture) {
   }
 }
 
-async function readPicture(file) {
+export async function readPicture(file) {
   if (file === null || (file instanceof File && file.size === 0)) return null;
   if (!(file instanceof File) || file.size > maxPictureBytes) return false;
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -360,7 +359,7 @@ async function createMember(store, account, form, asJson) {
     id: crypto.randomUUID(), email, name, passwordHash: await hashPassword(password), role: 'member', now: unixTime(), profile, picture,
   });
   if (!created) return accountResult(asJson, { account, message: 'This email already has an account.', status: 409, values });
-  return accountResult(asJson, { message: 'Member account created.', location: '/member-access?created=1' });
+  return accountResult(asJson, { message: 'Member account created.', location: '/admin-control?created=1' });
 }
 
 async function createAdmin(store, account, form, asJson) {
@@ -378,7 +377,7 @@ async function createAdmin(store, account, form, asJson) {
     profile: { fullName: name },
   });
   if (!created) return accountResult(asJson, { account, message: 'This email already has an account.', status: 409, values });
-  return accountResult(asJson, { message: 'Admin account created.', location: '/member-access?created=admin' });
+  return accountResult(asJson, { message: 'Admin account created.', location: '/admin-control?created=admin' });
 }
 
 async function getProfileValues(store, account) {
@@ -404,7 +403,7 @@ async function handleProfile(request, url, store) {
     return profileResponse(account, values, { asJson, editing, message: saved ? 'Profile saved.' : '', success: saved });
   }
 
-  const form = await readForm(request, true);
+  const form = await readForm(request, 1);
   if (!form) {
     const values = await getProfileValues(store, account);
     return profileResponse(account, values, { asJson, editing: true, message: 'Check the form and choose a picture of 1 MB or less.', status: 400 });
@@ -447,7 +446,7 @@ export async function handleAccount(request, env, address) {
     }
     const created = url.searchParams.get('created');
     const message = created === 'admin' ? 'Admin account created.' : created === '1' ? 'Member account created.' : '';
-    if (pathname === '/login') return redirect(message ? `/member-access?created=${created}` : '/member-access');
+    if (pathname === '/login') return redirect(message ? `/admin-control?created=${created}` : '/admin-control');
     if (asJson) return accountJson({ content: memberAccessContent(account) });
     return accountPage(account, message ? { message, success: true } : {});
   }
@@ -474,7 +473,7 @@ export async function handleAccount(request, env, address) {
   }
   if (pathname === '/login' && account) return signedInResult(asJson, account.role);
   const allowPicture = creatingMember || creatingAccount;
-  const form = await readForm(request, allowPicture);
+  const form = await readForm(request, allowPicture ? 1 : 0);
   if (!form) {
     const message = allowPicture ? 'Check the form and choose a picture of 1 MB or less.' : 'Please submit the form again.';
     return accountResult(asJson, { account, message, status: 400 });

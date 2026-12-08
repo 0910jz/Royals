@@ -1,4 +1,4 @@
-import { nav, discord, email, socials, homeStories, featured, news, management, vision } from './content.js';
+import { nav, discord, email, socials, defaultHome, featured, news, newsCategories, management, vision } from './content.js';
 
 export function escape(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -8,6 +8,8 @@ export function escape(value) {
 
 const img = (file, alt = '', className = '', eager = false) =>
   `<img class="${className}" src="/photos/${file}.png" alt="${escape(alt)}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
+const contentImage = (src, alt, className = '', eager = false) =>
+  `<img class="${className}" src="${escape(src)}" alt="${escape(alt)}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer">`;
 const button = (label, url, style = '') =>
   `<a class="button ${style}" href="${escape(url)}">${escape(label)}</a>`;
 const label = value => `<span class="mono">${escape(value)}</span>`;
@@ -57,13 +59,13 @@ export function layout(title, path, body, { accountPage = false, role } = {}) {
   const isAdmin = role === 'admin';
   const showAccountLink = !signedIn || isAdmin;
   const showAccountDialogs = !accountPage && showAccountLink;
-  const accountLink = isAdmin ? '/member-access' : '/login';
-  const accountLabel = isAdmin ? 'Member Access' : 'Log in';
+  const accountLink = isAdmin ? '/admin-control' : '/login';
+  const accountLabel = isAdmin ? 'Admin Control' : 'Log in';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#080808">
   <meta name="description" content="Meet Royals Society, a community of gamers, streamers and creators.">
   <title>${escape(title)} | Royals Society</title><link rel="icon" href="/photos/home-Crest.png">
-  <link rel="stylesheet" href="/styles.css?v=6"><script src="/site.js?v=6" defer></script></head>
+  <link rel="stylesheet" href="/styles.css?v=8"><script src="/site.js?v=8" defer></script></head>
   <body id="top"${path === '/society' ? ' class="society-page"' : ''}><a class="skip" href="#main">Skip to content</a><header>
     <div class="system"><div class="wrap"><span>ROYALS COMMUNITY</span><span>SYSTEM ONLINE &nbsp; ● &nbsp; EPISODE_2026 &nbsp; [ EST. 2026 ]</span></div></div>
     <div class="header wrap">
@@ -79,8 +81,8 @@ export function layout(title, path, body, { accountPage = false, role } = {}) {
   </header><main id="main">${body}</main>${accountPage ? '' : invitation(path)}${footer()}
   ${showAccountDialogs ? accountModal('login-modal', 'Log in',
     loginForm({ notice: '<p class="notice error" role="alert" data-login-error></p>', autofocus: true })) : ''}
-  ${showAccountDialogs ? accountModal('member-access-modal', 'Member Access',
-    '<p class="notice" role="status" data-member-status></p><div data-member-content></div>', true) : ''}
+  ${showAccountDialogs ? accountModal('admin-control-modal', 'Admin Control',
+    '<p class="notice" role="status" tabindex="-1" data-admin-status></p><div data-admin-content></div>', true) : ''}
   <dialog class="profile-dialog" id="profile-dialog" aria-label="Profile" closedby="any">
     <div data-profile-content>${profilePanel('', '')}</div>
   </dialog></body></html>`;
@@ -130,38 +132,41 @@ const intro = (path, headline, introText, reference, sideText) =>
     <div class="intro-copy"><p>${introText}</p>${label(sideText)}</div>
   </section>`;
 
-export function homePage(members = []) {
+export function homePage(members = [], { hero, persona, news: updates, society, gear, dominance } = defaultHome) {
   return `<section class="home-hero">
-    ${img('home-TeamCampaignImage', 'Royals Society members gathered together', 'hero-photo', true)}
-    <div class="hero-inner"><p>Welcome to</p><h1>Royals Society</h1></div>
-    <div class="hero-meta wrap">${label('EST. 2026 / ROYALS COMMUNITY')}${label('ROYALS ON TOP')}</div>
+    ${contentImage(hero.image, hero.alt, 'hero-photo', true)}
+    <div class="hero-inner"><p>${escape(hero.subtitle)}</p><h1>${escape(hero.title)}</h1></div>
+    <div class="hero-meta wrap">${label(hero.left)}${label(hero.right)}</div>
   </section>
   <section class="persona" aria-labelledby="persona-title"><div class="wrap section-heading">
-    <h2 id="persona-title">Royals: Persona</h2><p>Meet the faces of Royals Community, the elegant, the one above most.</p>
+    <h2 id="persona-title">${escape(persona.title)}</h2><p>${escape(persona.description)}</p>
     ${memberList(members, 5)}
-  </div><div class="persona-action">${button('View members', '/society#members')}</div></section>
+  </div>${persona.button && persona.link ? `<div class="persona-action">${button(persona.button, persona.link)}</div>` : ''}</section>
   <section class="home-news"><div class="wrap section-space">
-    ${rule('[ 01 ] / NEWS')}<div class="heading-row"><h2>What’s new?</h2><a class="mono" href="/news">All news</a></div>
-    <div class="story-grid">${homeStories.map(([title, photo, category, post]) => `<article>
-      <a href="https://www.tiktok.com/@royalscommunity.official/photo/${post}">${img(photo, title, 'story-photo')}</a>
-      ${label(category)}<h3>${escape(title)}</h3><a class="mono story-link" href="https://www.tiktok.com/@royalscommunity.official/photo/${post}">Read the story</a>
+    ${rule('[ 01 ] / NEWS')}<div class="heading-row"><h2>${escape(updates.title)}</h2>${updates.button && updates.link
+      ? `<a class="mono" href="${escape(updates.link)}">${escape(updates.button)}</a>` : ''}</div>
+    <div class="story-grid">${updates.items.filter(item => item.title).map(({ title, image, category, link }) => `<article>
+      ${image ? `<a href="${escape(link)}">${contentImage(image, title, 'story-photo')}</a>` : ''}
+      ${label(category)}<h3>${escape(title)}</h3><a class="mono story-link" href="${escape(link)}">Read the story</a>
     </article>`).join('')}</div>
   </div></section>
   <section class="home-about">
     <div class="wrap">${rule('[ 02 ] / SOCIETY')}</div>
     <div class="about-banner">
-      ${img('home-Royals2', '', 'banner-photo')}<div><p>What is</p><h2>Royals</h2>${button('Know more', '/about')}</div>
+      ${contentImage(society.image, '', 'banner-photo')}<div><p>${escape(society.subtitle)}</p><h2>${escape(society.title)}</h2>
+      ${society.button && society.link ? button(society.button, society.link) : ''}</div>
     </div>
   </section>
   <section class="wrap section-space home-merch">
-    ${rule('[ 03 ] / GEAR')}<h2>Wear your allegiance.</h2><p>Built for matchday. Made for every day. The first NULL uniform is here.</p>
-    <div class="story-grid">${[['NL_001', 'Royals Jersey V1 / 2026', '$85'], ['NL_002', 'System hoodie', '$110'], ['NL_003', 'Nullpoint tee', '$45']].map(([ref, name, price]) =>
-      `<article><div class="merch-photo">${label(ref)}</div><div class="heading-row"><h3>${name}</h3>${label(price)}</div></article>`).join('')}</div>
+    ${rule('[ 03 ] / GEAR')}<h2>${escape(gear.title)}</h2><p>${escape(gear.description)}</p>
+    <div class="story-grid">${gear.items.filter(item => item.title).map(({ reference, title, price, image }) =>
+      `<article><div class="merch-photo">${image ? contentImage(image, title) : ''}${label(reference)}</div>
+        <div class="heading-row"><h3>${escape(title)}</h3>${label(price)}</div></article>`).join('')}</div>
   </section>
   <section class="wrap section-space dominance">
-    <h2>Moments of dominance</h2>
-    <div class="dominance-grid">${img('home-Image10', 'Kaizo’s five-second ace gameplay')}<div>
-      ${label('[ ROYALS HIGHLIGHT ]')}<h3>Kaizo</h3><p>5 second ace by Kaizo using KRM Glorious Blaze</p>
+    <h2>${escape(dominance.title)}</h2>
+    <div class="dominance-grid">${contentImage(dominance.image, dominance.alt)}<div>
+      ${label(dominance.label)}<h3>${escape(dominance.name)}</h3><p>${escape(dominance.description)}</p>
     </div></div>
   </section>`;
 }
@@ -242,42 +247,45 @@ export function aboutPage() {
 
 const displayDate = date => date.slice(5).replace('-', '.') + '.' + date.slice(2, 4);
 
-export function newsPage(members = []) {
-  const storyLink = id => `?story=${id}#story`;
+export function newsPage(members = [], articles = [featured, ...news]) {
+  const storyLink = id => `?story=${encodeURIComponent(id)}#story`;
+  const lead = articles.find(item => item.id === featured.id);
+  const stories = articles.filter(item => item.id !== featured.id);
   return `${intro('News', 'What’s new?', 'From the stage to the practice room. Match reports, new releases, and stories from inside the Royals Society.', 'TRANSMISSIONS / EPISODE_26', '[ NEWS_FEED.RUN ]')}
-  <section class="wrap featured">${rule('[ FEATURED TRANSMISSION ]', '01 / 06')}
-    <div class="feature-grid">${img(featured.image, 'The Royals VALORANT roster walking together', 'featured-image', true)}
-      <div class="featured-copy">${label(featured.category)}<h2>Five players.<br> One<br> frequency.</h2><p>${escape(featured.description)}</p>
-      ${button('Read the full story', storyLink(featured.id))}</div>
+  ${lead ? `<section class="wrap featured">${rule('[ FEATURED TRANSMISSION ]', stories.length ? `01 / ${String(stories.length).padStart(2, '0')}` : '')}
+    <div class="feature-grid">${contentImage(lead.image, 'The Royals VALORANT roster walking together', 'featured-image', true)}
+      <div class="featured-copy">${label(lead.category)}<h2>Five players.<br> One<br> frequency.</h2><p>${escape(lead.description)}</p>
+      ${button('Read the full story', storyLink(lead.id))}</div>
     </div>
-  </section>
-  <section class="wrap section-space news-stories">
+  </section>` : ''}
+  ${!articles.length ? '<p class="wrap section-space">No news has been published yet.</p>' : ''}
+  ${stories.length ? `<section class="wrap section-space news-stories">
     <div class="story-filters" hidden><div role="group" aria-label="Filter stories">
-      ${['All', 'Teams', 'Inside NULL', 'Collections', 'Community'].map((name, index) => `<button type="button" data-filter="${name}" aria-pressed="${index === 0}">${name}</button>`).join('')}
+      ${['All', ...newsCategories].map((name, index) => `<button type="button" data-filter="${name}" aria-pressed="${index === 0}">${name}</button>`).join('')}
     </div><button type="button" data-sort aria-pressed="false">Sort: Newest first ↓</button></div>
-    <div class="story-grid" data-story-list>${news.filter(item => item.image).map(item => `<article data-category="${item.category}" data-date="${item.date}">
-      <a href="${storyLink(item.id)}">${img(item.image, item.title, 'story-photo')}</a>
+    <div class="story-grid" data-story-list>${stories.filter(item => item.image).map(item => `<article data-category="${escape(item.category)}" data-date="${escape(item.date)}">
+      <a href="${storyLink(item.id)}">${contentImage(item.image, item.title, 'story-photo')}</a>
       ${label(`${item.category} &nbsp; / &nbsp; ${displayDate(item.date)}`.replaceAll('&nbsp;', ' '))}<h3>${escape(item.title)}</h3>
       <a class="mono story-link" href="${storyLink(item.id)}">Read the story</a>
     </article>`).join('')}</div>
-  </section>
+  </section>` : ''}
   <section class="wrap new-members section-space"><h2>New Royalties</h2>
     ${memberList(members, 4)}
     <div class="new-members-action">${button('View members', '/society#members')}</div>
   </section>
-  <section class="archive"><div class="wrap section-space">${rule('[ ARCHIVE ] / MORE FROM THE SYSTEM.')}<h2>More from the system.</h2>
-    <div data-story-list>${news.filter(item => !item.image).map(item => `<article data-category="${item.category}" data-date="${item.date}">
-      <a class="archive-row" href="${storyLink(item.id)}"><time class="mono" datetime="${item.date}">${displayDate(item.date)}</time>${label(item.category)}
-        <div><h3>${escape(item.title)}</h3><p>${escape(item.description)}</p></div><span aria-hidden="true">↗</span></a>
+  ${stories.some(item => !item.image) ? `<section class="archive"><div class="wrap section-space">${rule('[ ARCHIVE ] / MORE FROM THE SYSTEM.')}<h2>More from the system.</h2>
+    <div data-story-list>${stories.filter(item => !item.image).map(item => `<article data-category="${escape(item.category)}" data-date="${escape(item.date)}">
+      <a class="archive-row" href="${storyLink(item.id)}"><time class="mono" datetime="${escape(item.date)}">${displayDate(item.date)}</time>${label(item.category)}
+        <div><h3>${escape(item.title)}</h3><p>${escape((item.description ?? '').slice(0, 180))}${item.description?.length > 180 ? '…' : ''}</p></div><span aria-hidden="true">↗</span></a>
     </article>`).join('')}</div>
-  </div></section>`;
+  </div></section>` : ''}`;
 }
 
 export function storyPage(item) {
   return `<article id="story" class="wrap intro story-detail"><a class="mono" href="/news">‹ All news</a>
     ${label(item.category)}<h1>${escape(item.title)}</h1>
-    ${item.date ? `<time class="mono" datetime="${item.date}">${displayDate(item.date)}</time>` : ''}
-    ${item.image ? img(item.image, item.title, 'story-detail-photo', true) : ''}
+    ${item.date ? `<time class="mono" datetime="${escape(item.date)}">${displayDate(item.date)}</time>` : ''}
+    ${item.image ? contentImage(item.image, item.title, 'story-detail-photo', true) : ''}
     ${item.description ? `<p>${escape(item.description)}</p>` : ''}
   </article>`;
 }

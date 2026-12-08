@@ -21,7 +21,19 @@ function localDatabase() {
     sqlite.exec('ROLLBACK');
     throw error;
   }
+  sqlite.exec(readFileSync(new URL('../drizzle/0002_site_content.sql', import.meta.url), 'utf8'));
   return {
+    batch(statements) {
+      sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        const results = statements.map(statement => statement.run());
+        sqlite.exec('COMMIT');
+        return results;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
     prepare(sql) {
       const statement = sqlite.prepare(sql);
       return {
