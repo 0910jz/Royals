@@ -4,5 +4,7 @@ outputs/
 .data/
 .env
 firebase-service-account*.json
+/royals-site-*.json
 .sites-runtime/
 asset-review.jpg
+royals-site-7829d24e3bcc.json

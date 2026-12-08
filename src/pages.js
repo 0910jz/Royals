@@ -1,4 +1,4 @@
-import { nav, discord, email, socials, rosterGroups, roster, homeMembers, homeStories, featured, news, newMembers, management, vision } from './content.js';
+import { nav, discord, email, socials, homeStories, featured, news, management, vision } from './content.js';
 
 export function escape(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -12,26 +12,78 @@ const button = (label, url, style = '') =>
   `<a class="button ${style}" href="${escape(url)}">${escape(label)}</a>`;
 const label = value => `<span class="mono">${escape(value)}</span>`;
 const rule = (left, right = '') => `<div class="rule">${label(left)}${label(right)}</div>`;
+const societyGroups = [
+  { id: 'casuals', label: 'Casuals', category: 'Casual' },
+  { id: 'streamers', label: 'Streamers', category: 'Streamer' },
+  { id: 'content-creators', label: 'Content Creator', category: 'Content Creator' },
+];
+
+export function loginForm({ email = '', notice = '', autofocus = false } = {}) {
+  return `<p>Use the email and password provided by a Royals admin.</p>${notice}
+    <form method="post" action="/login">
+      <label>Email<input type="email" name="email" autocomplete="username" maxlength="254" value="${escape(email)}" required${autofocus ? ' autofocus' : ''}></label>
+      <label>Password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+      <button class="button" type="submit">Log in</button>
+    </form>`;
+}
+
+function accountModal(id, title, content, focusClose = false) {
+  return `<dialog class="account-card account-modal" id="${id}" aria-labelledby="${id}-title" closedby="any">
+    <div class="account-modal-heading"><h2 id="${id}-title">${title}</h2>
+      <button class="account-close" type="button" aria-label="Close ${title.toLowerCase()}" data-account-close${focusClose ? ' autofocus' : ''}>&times;</button>
+    </div>
+    ${content}
+  </dialog>`;
+}
+
+export function profilePanel(role, content) {
+  return `<section class="profile-panel">
+    <div class="profile-bar">
+      <span class="profile-mark">[ ${img('home-Crest')} ] // ROYALS${role ? ` <strong>${escape(role)}</strong>` : ''}</span>
+      <a href="/" data-profile-close>[ Close ]</a>
+    </div>
+    <p class="profile-request-status" data-profile-status role="status"></p>
+    ${content}
+  </section>`;
+}
 
 function navigation(path) {
   return nav.map(([name, url], index) =>
     `<a href="${url}"${url === path ? ' aria-current="page"' : ''}><span aria-hidden="true">0${index + 1}</span> ${name}</a>`).join('');
 }
 
-export function layout(title, path, body, account = false) {
+export function layout(title, path, body, { accountPage = false, role } = {}) {
+  const signedIn = Boolean(role);
+  const isAdmin = role === 'admin';
+  const showAccountLink = !signedIn || isAdmin;
+  const showAccountDialogs = !accountPage && showAccountLink;
+  const accountLink = isAdmin ? '/member-access' : '/login';
+  const accountLabel = isAdmin ? 'Member Access' : 'Log in';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#080808">
   <meta name="description" content="Meet Royals Society, a community of gamers, streamers and creators.">
   <title>${escape(title)} | Royals Society</title><link rel="icon" href="/photos/home-Crest.png">
-  <link rel="stylesheet" href="/styles.css"><script src="/site.js" defer></script></head>
-  <body id="top"><a class="skip" href="#main">Skip to content</a><header>
+  <link rel="stylesheet" href="/styles.css?v=6"><script src="/site.js?v=6" defer></script></head>
+  <body id="top"${path === '/society' ? ' class="society-page"' : ''}><a class="skip" href="#main">Skip to content</a><header>
     <div class="system"><div class="wrap"><span>ROYALS COMMUNITY</span><span>SYSTEM ONLINE &nbsp; ● &nbsp; EPISODE_2026 &nbsp; [ EST. 2026 ]</span></div></div>
     <div class="header wrap">
       <a class="logo" href="/" aria-label="Royals Society home">${img('home-Crest', '', '', true)}</a>
       <nav aria-label="Main navigation">${navigation(path)}</nav>
-      <div class="header-actions"><a href="/login"${path === '/login' ? ' aria-current="page"' : ''}>Log in</a><a class="join-link" href="${discord}">Join us</a></div>
+      <div class="header-actions">${showAccountLink ? `<a href="${accountLink}"${path === accountLink ? ' aria-current="page"' : ''}${showAccountDialogs ? ' data-account-open' : ''}>${accountLabel}</a>` : ''}
+        <a class="join-link" data-profile-link href="${signedIn ? '/profile' : discord}" data-join-url="${discord}"${path === '/profile' ? ' aria-current="page"' : ''}>${signedIn ? 'Profile' : 'Join us'}</a>
+        <form class="header-logout" method="post" action="/login/logout" data-header-logout${signedIn ? '' : ' hidden'}>
+          <button type="submit">Log out</button>
+        </form>
+      </div>
     </div>
-  </header><main id="main">${body}</main>${account ? '' : invitation(path)}${footer()}</body></html>`;
+  </header><main id="main">${body}</main>${accountPage ? '' : invitation(path)}${footer()}
+  ${showAccountDialogs ? accountModal('login-modal', 'Log in',
+    loginForm({ notice: '<p class="notice error" role="alert" data-login-error></p>', autofocus: true })) : ''}
+  ${showAccountDialogs ? accountModal('member-access-modal', 'Member Access',
+    '<p class="notice" role="status" data-member-status></p><div data-member-content></div>', true) : ''}
+  <dialog class="profile-dialog" id="profile-dialog" aria-label="Profile" closedby="any">
+    <div data-profile-content>${profilePanel('', '')}</div>
+  </dialog></body></html>`;
 }
 
 function invitation(path) {
@@ -57,13 +109,18 @@ function footer() {
   </footer>`;
 }
 
-function memberCard([name, photo, group, fullName, role], href) {
-  const inside = `<div class="member-label mono">${img('home-Crest')} // ROYALS ${escape(role ?? ['CASUAL', 'STREAMER', 'CONTENT CREATOR'][group])}</div>
+function memberCard([name, photo, group, fullName, role]) {
+  return `<article class="member" id="${name.toLowerCase()}"><div class="member-label mono">${img('home-Crest')} // ROYALS ${escape(role ?? ['CASUAL', 'STREAMER', 'CONTENT CREATOR'][group])}</div>
     <div class="member-photo">${img(photo, name)}</div>
-    <div class="member-info">${label(fullName ?? 'ROYALS COMMUNITY')}<strong>${escape(name)}</strong></div>`;
-  return href
-    ? `<a class="member" href="${escape(href)}">${inside}</a>`
-    : `<article class="member" id="${name.toLowerCase()}">${inside}</article>`;
+    <div class="member-info">${label(fullName ?? 'ROYALS COMMUNITY')}<strong>${escape(name)}</strong></div></article>`;
+}
+
+function memberList(members, limit) {
+  if (members === null) return '<p>Member list is temporarily unavailable.</p>';
+  if (!members.length) return '<p>No member accounts yet.</p>';
+  return `<div class="roster-grid">${members.slice(0, limit).map(name =>
+    `<article class="member directory-member"><div class="member-label mono">${img('home-Crest')} // ROYALS MEMBER</div><strong>${escape(name)}</strong></article>`
+  ).join('')}</div>`;
 }
 
 const intro = (path, headline, introText, reference, sideText) =>
@@ -73,7 +130,7 @@ const intro = (path, headline, introText, reference, sideText) =>
     <div class="intro-copy"><p>${introText}</p>${label(sideText)}</div>
   </section>`;
 
-export function homePage() {
+export function homePage(members = []) {
   return `<section class="home-hero">
     ${img('home-TeamCampaignImage', 'Royals Society members gathered together', 'hero-photo', true)}
     <div class="hero-inner"><p>Welcome to</p><h1>Royals Society</h1></div>
@@ -81,8 +138,8 @@ export function homePage() {
   </section>
   <section class="persona" aria-labelledby="persona-title"><div class="wrap section-heading">
     <h2 id="persona-title">Royals: Persona</h2><p>Meet the faces of Royals Community, the elegant, the one above most.</p>
-  </div><div class="home-roster">${homeMembers.map(member => memberCard(member, `/society#${member[0] === 'NIQ' ? 'streamers' : member[0].toLowerCase()}`)).join('')}</div>
-  <div class="persona-action">${button('Meet the rest of the Society', '/society')}</div></section>
+    ${memberList(members, 5)}
+  </div><div class="persona-action">${button('View members', '/society#members')}</div></section>
   <section class="home-news"><div class="wrap section-space">
     ${rule('[ 01 ] / NEWS')}<div class="heading-row"><h2>What’s new?</h2><a class="mono" href="/news">All news</a></div>
     <div class="story-grid">${homeStories.map(([title, photo, category, post]) => `<article>
@@ -109,21 +166,44 @@ export function homePage() {
   </section>`;
 }
 
-export function societyPage() {
-  const anchors = ['casuals', 'streamers', 'content-creators'];
-  return `<section class="society-hero"><div class="wrap">
-    <div class="intro-meta">${label('< /Royals/People >')}${label('STREAMERS / CASUALS / TEAMS')}</div>
+function societyMemberCard({ name, photoId }, category = 'Member') {
+  return `<article class="member society-member">
+    <div class="member-label mono">${img('society-Crest')} // ROYALS ${escape(category)}</div>
+    <div class="member-photo${photoId ? '' : ' society-member-placeholder'}">${photoId
+      ? `<img src="/society/picture/${encodeURIComponent(photoId)}" alt="" loading="lazy" decoding="async">`
+      : img('society-Crest')}</div>
+    <div class="member-info"><strong>${escape(name)}</strong></div>
+  </article>`;
+}
+
+export function societyPage(members = []) {
+  const categories = societyGroups.map(group => group.category);
+  const otherMembers = members?.filter(member => !categories.includes(member.category)) ?? [];
+  const hasMembers = Boolean(members?.length);
+  return `<section class="society-hero"><div class="society-width society-hero-inner">
+    <div class="intro-meta">${label('< /Royals/People >')}${label('Streamers / Casuals / Content Creators')}</div>
     <h1>Royals Society</h1>
-    <div class="intro-copy"><p>Meet the people of Royals</p>${label('PEOPLE INDEX')}</div>
+    <div class="intro-copy"><p>Meet the people of Royals</p><a class="mono" href="#members">Scroll to explore ↓</a></div>
   </div></section>
-  <div class="roster-shell wrap"><nav class="roster-nav" aria-label="Roster categories">
-    ${rosterGroups.map((name, group) => `<a href="#${anchors[group]}">${label(`0${group + 1} / ${name} ↓`)}</a>`).join('')}
-  </nav><div class="roster-body">
-    ${label('[ 02 / SOCIETY ] / MEMBERS')}
-    ${rosterGroups.map((name, group) => `<section class="roster-grid" id="${anchors[group]}" aria-label="${name}">
-      ${roster.filter(member => member[2] === group).map(member => memberCard(member)).join('')}
-    </section>`).join('')}
-  </div></div>`;
+  <div class="society-tabs-band" id="members"><nav class="society-width society-tabs" aria-label="Member categories">
+    ${societyGroups.map(({ id, label: groupName }, index) => `<a href="#${id}"${index === 0 ? ' aria-current="location"' : ''}>
+      <span aria-hidden="true">0${index + 1} / </span><strong>${groupName}</strong><span aria-hidden="true"> ↓</span>
+    </a>`).join('')}
+  </nav></div>
+  <section class="society-width roster-body" aria-labelledby="members-title">
+    <h2 id="members-title" class="mono">[ 02 / Society ] Members</h2>
+    ${hasMembers ? '' : `<p>${members === null ? 'Member list is temporarily unavailable.' : 'No member accounts yet.'}</p>`}
+    ${societyGroups.map(({ id, category, label: groupName }) => {
+      const group = members?.filter(member => member.category === category) ?? [];
+      const content = group.length
+        ? `<div class="roster-grid">${group.map(member => societyMemberCard(member, category)).join('')}</div>`
+        : hasMembers ? '<p class="society-category-empty">No members in this category yet.</p>' : '';
+      return `<section class="society-category" id="${id}" aria-label="${groupName}">${content}</section>`;
+    }).join('')}
+    ${otherMembers.length ? `<section class="society-category" aria-label="Other members">
+      <div class="roster-grid">${otherMembers.map(member => societyMemberCard(member)).join('')}</div>
+    </section>` : ''}
+  </section>`;
 }
 
 export function aboutPage() {
@@ -162,7 +242,7 @@ export function aboutPage() {
 
 const displayDate = date => date.slice(5).replace('-', '.') + '.' + date.slice(2, 4);
 
-export function newsPage() {
+export function newsPage(members = []) {
   const storyLink = id => `?story=${id}#story`;
   return `${intro('News', 'What’s new?', 'From the stage to the practice room. Match reports, new releases, and stories from inside the Royals Society.', 'TRANSMISSIONS / EPISODE_26', '[ NEWS_FEED.RUN ]')}
   <section class="wrap featured">${rule('[ FEATURED TRANSMISSION ]', '01 / 06')}
@@ -182,9 +262,8 @@ export function newsPage() {
     </article>`).join('')}</div>
   </section>
   <section class="wrap new-members section-space"><h2>New Royalties</h2>
-    <div class="new-members-grid">${newMembers.map(member => memberCard(member, '/society')).join('')}
-      <div class="new-members-action">${button('View members', '/society')}</div>
-    </div>
+    ${memberList(members, 4)}
+    <div class="new-members-action">${button('View members', '/society#members')}</div>
   </section>
   <section class="archive"><div class="wrap section-space">${rule('[ ARCHIVE ] / MORE FROM THE SYSTEM.')}<h2>More from the system.</h2>
     <div data-story-list>${news.filter(item => !item.image).map(item => `<article data-category="${item.category}" data-date="${item.date}">

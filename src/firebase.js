@@ -2,6 +2,7 @@ const tokenUrl = 'https://oauth2.googleapis.com/token';
 const scopes = 'https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email';
 const encoder = new TextEncoder();
 const accountKey = /^[a-f0-9]{64}$/;
+const pictureKey = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 let cachedStore;
 
 const toBase64Url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -96,11 +97,27 @@ export function realtimeAccountStore({ FIREBASE_DATABASE_URL: url, FIREBASE_SERV
     return { data: await response.json(), etag: response.headers.get('ETag') };
   }
 
+  function accountPath(id) {
+    if (id === 'admin') return 'firstAdmin';
+    return accountKey.test(id) ? `accounts/${id}` : null;
+  }
+
   const readAccount = async id => {
-    if (id === 'admin') return (await request('firstAdmin')).data;
-    if (!accountKey.test(id)) return null;
-    return (await request(`accounts/${id}`)).data;
+    const path = accountPath(id);
+    return path ? (await request(path)).data : null;
   };
+
+  async function storePicture(id, picture) {
+    const upload = await request(`memberPictures/${id}`, { method: 'PUT', etag: 'null_etag', data: picture });
+    if (upload.conflict) throw new Error('Firebase picture key already exists.');
+  }
+
+  async function removePicture(id) {
+    if (!pictureKey.test(id)) return;
+    await request(`memberPictures/${id}`, { method: 'DELETE' }).catch(() => {
+      console.error('Firebase could not remove an unused profile picture.');
+    });
+  }
 
   async function prune(collection, now) {
     const { data } = await request(collection, {
@@ -119,19 +136,49 @@ export function realtimeAccountStore({ FIREBASE_DATABASE_URL: url, FIREBASE_SERV
     }));
   }
 
+  async function listMembers() {
+    const { data } = await request('accounts');
+    return Object.entries(data ?? {})
+      .filter(([id, account]) => accountKey.test(id) && account?.role === 'member' && typeof account.name === 'string')
+      .sort(([leftId, left], [rightId, right]) => (right.createdAt ?? 0) - (left.createdAt ?? 0) || leftId.localeCompare(rightId))
+      .map(([id, account]) => ({
+        name: account.name, category: account.profile?.role, photoId: pictureKey.test(account.pictureId) ? id : null,
+      }));
+  }
+
+  async function getMemberPicture({ pictureId }) {
+    if (!pictureKey.test(pictureId)) return null;
+    return (await request(`memberPictures/${pictureId}`)).data;
+  }
+
   const store = {
+    listMembers,
+    async listMemberNames() {
+      return (await listMembers()).map(({ name }) => name);
+    },
     async findByEmail(email) {
       const [member, admin] = await Promise.all([readAccount(await emailKey(email)), readAccount('admin')]);
       return admin?.email === email ? admin : member;
     },
-    async createAccount({ email, name, passwordHash, role, now }) {
-      const id = role === 'admin' ? 'admin' : await emailKey(email);
-      if (role === 'member' && (await readAccount('admin'))?.email === email) return false;
-      const path = role === 'admin' ? 'firstAdmin' : `accounts/${id}`;
+    async createAccount({ id: draftId, email, name, passwordHash, role, now, profile = null, picture }, { bootstrap = false } = {}) {
+      const id = await emailKey(email);
+      const firstAdmin = await readAccount('admin');
+      if (bootstrap) {
+        if (firstAdmin) return false;
+        const { data } = await request('accounts');
+        if (data?.[id] || Object.values(data ?? {}).some(account => account?.role === 'admin')) return false;
+      } else if (firstAdmin?.email === email) {
+        return false;
+      }
+      const accountId = bootstrap ? 'admin' : id;
+      const path = accountPath(accountId);
+      const pictureId = picture ? draftId : null;
+      if (pictureId) await storePicture(pictureId, picture);
       const result = await request(path, {
         method: 'PUT', etag: 'null_etag',
-        data: { id, email, name, role, password_hash: passwordHash, createdAt: now },
+        data: { id: accountId, email, name, role, password_hash: passwordHash, createdAt: now, profile, pictureId },
       });
+      if (result.conflict) await removePicture(pictureId);
       return !result.conflict;
     },
     async getSessionAccount(key, now) {
@@ -139,8 +186,37 @@ export function realtimeAccountStore({ FIREBASE_DATABASE_URL: url, FIREBASE_SERV
       if (!(session?.expiresAt > now)) return null;
       const account = await readAccount(session.accountId);
       if (!account) return null;
-      const { id, email, name, role } = account;
-      return { id, email, name, role };
+      const { id, email, name, role, pictureId } = account;
+      return { id, email, name, role, pictureId, hasPicture: pictureKey.test(pictureId) };
+    },
+    async getProfile({ id }) {
+      const account = await readAccount(id);
+      return account ? { ...account.profile, ign: account.name } : null;
+    },
+    async updateProfile({ id }, { name, profile, picture }) {
+      const path = accountPath(id);
+      if (!path) return false;
+      const pictureId = picture ? crypto.randomUUID() : null;
+      if (pictureId) await storePicture(pictureId, picture);
+      for (let retry = 0; retry < 5; retry++) {
+        const { data, etag } = await request(path, { readTag: true });
+        if (!data || !etag) break;
+        const result = await request(path, {
+          method: 'PUT', etag,
+          data: { ...data, name, profile, pictureId: pictureId ?? data.pictureId },
+        });
+        if (!result.conflict) {
+          if (pictureId) await removePicture(data.pictureId);
+          return true;
+        }
+      }
+      await removePicture(pictureId);
+      return false;
+    },
+    getMemberPicture,
+    async getRosterPicture(id) {
+      const account = await readAccount(id);
+      return account?.role === 'member' ? getMemberPicture(account) : null;
     },
     async createSession(key, accountId, expiresAt, now) {
       await request(`sessions/${key}`, { method: 'PUT', data: { accountId, expiresAt } });

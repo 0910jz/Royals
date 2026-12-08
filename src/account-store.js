@@ -8,18 +8,47 @@ export function accountStore(env) {
 
 function sqlAccountStore(db) {
   const query = (sql, ...values) => db.prepare(sql).bind(...values);
+  async function readPicture(id, membersOnly = false) {
+    const row = await query(`SELECT json_extract(profile, '$.picture') AS picture FROM accounts
+      WHERE id = ? AND (? = 0 OR role = 'member')`, id, Number(membersOnly)).first();
+    return JSON.parse(row?.picture ?? 'null');
+  }
   return {
-    findByEmail: email => query('SELECT id, password_hash FROM accounts WHERE email = ?', email).first(),
-    async createAccount(account) {
-      const { id, email, name, passwordHash, role, now } = account;
-      const result = await query(`INSERT INTO accounts (id, email, name, password_hash, role, created_at)
-        SELECT ?, ?, ?, ?, ?, ? WHERE ? = 'member' OR NOT EXISTS (SELECT 1 FROM accounts WHERE role = 'admin')
-        ON CONFLICT(email) DO NOTHING`, id, email, name, passwordHash, role, now, role).run();
+    async listMembers() {
+      const { results } = await query(`SELECT name, json_extract(profile, '$.role') AS category,
+        CASE WHEN json_extract(profile, '$.picture.contentType') IS NOT NULL THEN id END AS photoId
+        FROM accounts WHERE role = 'member' ORDER BY created_at DESC, id`).all();
+      return results;
+    },
+    async listMemberNames() {
+      const { results } = await query("SELECT name FROM accounts WHERE role = 'member' ORDER BY created_at DESC, id").all();
+      return results.map(({ name }) => name);
+    },
+    findByEmail: email => query('SELECT id, password_hash, role FROM accounts WHERE email = ?', email).first(),
+    async createAccount(account, { bootstrap = false } = {}) {
+      const { id, email, name, passwordHash, role, now, profile, picture } = account;
+      const profileData = profile ? JSON.stringify({ ...profile, picture }) : null;
+      const result = await query(`INSERT INTO accounts (id, email, name, password_hash, role, created_at, profile)
+        SELECT ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR NOT EXISTS (SELECT 1 FROM accounts WHERE role = 'admin')
+        ON CONFLICT(email) DO NOTHING`, id, email, name, passwordHash, role, now, profileData, Number(bootstrap)).run();
       return Boolean(result.meta.changes);
     },
-    getSessionAccount: (key, now) => query(`SELECT accounts.id, email, name, role FROM accounts
+    getSessionAccount: (key, now) => query(`SELECT accounts.id, email, name, role,
+      json_extract(profile, '$.picture.contentType') IS NOT NULL AS hasPicture FROM accounts
       JOIN sessions ON sessions.account_id = accounts.id
       WHERE sessions.token_hash = ? AND sessions.expires_at > ?`, key, now).first(),
+    async getProfile({ id }) {
+      const row = await query("SELECT json_remove(profile, '$.picture') AS profile, name FROM accounts WHERE id = ?", id).first();
+      return row ? { ...JSON.parse(row.profile ?? 'null'), ign: row.name } : null;
+    },
+    async updateProfile({ id }, { name, profile, picture }) {
+      const result = await query(`UPDATE accounts SET name = ?,
+        profile = json_set(?, '$.picture', json(coalesce(?, json_extract(profile, '$.picture'), 'null'))) WHERE id = ?`,
+      name, JSON.stringify(profile), picture ? JSON.stringify(picture) : null, id).run();
+      return Boolean(result.meta.changes);
+    },
+    getMemberPicture: ({ id }) => readPicture(id),
+    getRosterPicture: id => readPicture(id, true),
     async createSession(key, id, expiresAt, now) {
       await query('DELETE FROM sessions WHERE expires_at <= ?', now).run();
       await query('DELETE FROM login_attempts WHERE resets_at <= ?', now).run();

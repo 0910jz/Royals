@@ -1,15 +1,15 @@
 # Royals Society
 
-The site includes Home, Society, About and News. The original Figma images are stored in `public/photos`. The login link opens the member access area.
+The site includes Home, Society, About and News. The original Figma images are stored in `public/photos`. After signing in, open **Profile** to edit your information or **Member Access** for account actions.
 
 ## Run locally
 
 1. Install Node.js 24 or newer.
-2. Copy `.env.example` to `.env`. Set `ROYALS_ADMIN_EMAIL` and `ROYALS_ADMIN_PASSWORD`. The password must contain 14 to 128 characters.
+2. Copy `.env.example` to `.env`. Set `ROYALS_ADMIN_EMAIL` and `ROYALS_ADMIN_PASSWORD`. New admin and member passwords must contain 8 to 64 characters.
 3. Run `npm start` and open `http://127.0.0.1:3000`. In Windows PowerShell, `npm.cmd start` also works.
-4. Use those credentials on **Log in** to initialize the first administrator. Once signed in, use **Create a member account** and share the new credentials privately with the member.
+4. Use those credentials on **Log in** to initialize the first administrator. Open **Member Access → Create an account**, choose the member's role, and share their sign-in credentials privately. The public roster displays the member's IGN. Profile pictures are available in the member's signed-in account.
 
-The server checks the admin role on every account-creation request. The first admin is created only once per database. The bootstrap environment values can be removed after that account is initialized.
+The server checks the admin role on every account-creation request. The first admin is created only once per database. The bootstrap environment values can be removed after that account is initialized. Existing admins can choose **Admin** in the **Create an account** role dropdown to add independent admin logins with the same admin permissions.
 
 ## Firebase Realtime Database
 
@@ -35,7 +35,7 @@ The server checks the admin role on every account-creation request. The first ad
    FIREBASE_SERVICE_ACCOUNT_FILE="C:/path/to/firebase-service-account.json"
    ```
 
-5. Use **Log in** with `ROYALS_ADMIN_EMAIL` and `ROYALS_ADMIN_PASSWORD` to create the first admin in this database. Create member accounts through the admin form. Accounts, sessions and login limits appear under `royalsAuth` when first used.
+5. Use **Log in** with `ROYALS_ADMIN_EMAIL` and `ROYALS_ADMIN_PASSWORD` to create the first admin in this database. Create member and additional admin accounts through **Member Access**. The first admin is stored under `royalsAuth/firstAdmin`. Members and additional admins are stored under `royalsAuth/accounts`.
 
 With both Firebase settings absent, local development uses SQLite at `.data/royals.sqlite` and the Sites deployment uses its D1 binding. Switching to Realtime Database starts with the accounts in that database. Existing SQLite or D1 accounts would need a separate migration.
 

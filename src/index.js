@@ -1,6 +1,7 @@
 import { layout, homePage, societyPage, aboutPage, newsPage, storyPage } from './pages.js';
 import { featured, news } from './content.js';
-import { handleAccount, html } from './auth.js';
+import { getAccount, handleAccount, html, pictureResponse, sessionToken } from './auth.js';
+import { accountStore } from './account-store.js';
 
 const pages = new Map([
   ['/', ['Home', homePage]],
@@ -8,8 +9,17 @@ const pages = new Map([
   ['/about', ['About', aboutPage]],
   ['/news', ['News', newsPage]],
 ]);
-const accountPaths = new Set(['/login', '/login/member', '/login/logout']);
+const accountPaths = new Set(['/login', '/login/account', '/login/member', '/login/admin', '/login/logout', '/member-access', '/member-access/picture', '/profile']);
 const assetPath = /^\/(?:styles\.css|site\.js|photos\/[A-Za-z0-9-]+\.png|fonts\/[A-Za-z0-9-]+\.ttf)$/;
+
+async function getPageRole(request, env) {
+  if (!sessionToken(request)) return;
+  try {
+    return (await getAccount(accountStore(env), request))?.role;
+  } catch (error) {
+    console.error('Could not load the session for navigation.', error);
+  }
+}
 
 export async function route(request, env, address) {
   const url = new URL(request.url);
@@ -19,13 +29,29 @@ export async function route(request, env, address) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
+  const rosterPhoto = path.match(/^\/society\/picture\/([a-f0-9-]{36,64})$/);
+  if (rosterPhoto) return pictureResponse(await accountStore(env).getRosterPicture(rosterPhoto[1]));
+  const role = getPageRole(request, env);
+  const renderPage = async (title, body, status) => html(layout(title, path, body, { role: await role }), status);
   const page = pages.get(path);
   if (path === '/news' && url.searchParams.has('story')) {
     const article = [featured, ...news].find(item => item.id === url.searchParams.get('story'));
-    if (article) return html(layout(article.title, path, storyPage(article)));
+    if (article) return renderPage(article.title, storyPage(article));
   }
-  if (page && (path !== '/news' || !url.searchParams.has('story'))) return html(layout(page[0], path, page[1]()));
-  return html(layout('Page not found', '', '<section class="wrap intro"><h1>Page not found</h1><p><a href="/">Return to Home</a></p></section>'), 404);
+  if (page && (path !== '/news' || !url.searchParams.has('story'))) {
+    let members;
+    if (path !== '/about') {
+      try {
+        const store = accountStore(env);
+        members = await (path === '/society' ? store.listMembers() : store.listMemberNames());
+      } catch (error) {
+        console.error('Could not load the member list.', error);
+        members = null;
+      }
+    }
+    return renderPage(page[0], page[1](members));
+  }
+  return renderPage('Page not found', '<section class="wrap intro"><h1>Page not found</h1><p><a href="/">Return to Home</a></p></section>', 404);
 }
 
 export default {

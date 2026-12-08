@@ -10,21 +10,6 @@ export const socials = [
   ['TikTok', 'https://www.tiktok.com/@royalscommunity.official'],
 ];
 
-export const rosterGroups = ['Casuals', 'Streamers', 'Content Creator'];
-export const roster = [
-  ['SWEAIYN', 'society-Image4', 0, 'Swain “Sweaiyn” Florence'],
-  ['JIA', 'society-Image5', 0], ['JAPE', 'society-Image6', 0], ['ZED', 'society-Image7', 0],
-  ['AESU', 'society-Image8', 1], ['XY', 'society-Image9', 1],
-  ['XIA', 'society-Image10', 1], ['CAE', 'society-Image11', 1],
-  ['HEYZO', 'society-Image12', 2], ['VALY', 'society-Image13', 2],
-  ['SOJU', 'society-Image14', 2], ['KNOCKI', 'society-Image15', 2],
-];
-
-export const homeMembers = [
-  ['NIQ', 'home-Image8', 1], ['CAE', 'home-Image4', 1], ['AESU', 'home-Image5', 1],
-  ['XY', 'home-Image6', 1], ['XIA', 'home-Image7', 1],
-];
-
 export const homeStories = [
   ['Meet Xia, XY, and Zai.', 'home-EditorialPhotograph', 'Community', '7687635308380310791'],
   ['Reign of Champions', 'home-EditorialPhotograph1', 'Competition', '7696854669452135698'],
@@ -46,10 +31,6 @@ export const news = [
   { id: 'performance', title: 'A place to put the hours in.', description: 'A first look inside our new performance space.', category: 'Inside NULL', date: '2026-09-06' },
   { id: 'design-notes', title: 'Collection 001: the design notes.', description: 'Every stitch, every line, every decision.', category: 'Collections', date: '2026-08-29' },
   { id: 'community-night', title: 'The first NULL community night.', description: 'One lobby. All of us. Here’s what went down.', category: 'Community', date: '2026-08-20' },
-];
-
-export const newMembers = [
-  ['JIA', 'news-Image4', 0], ['HEYZO', 'news-Image5', 2], ['VALY', 'news-Image6', 2], ['KYESHA', 'news-Image7', 2],
 ];
 
 export const management = [
